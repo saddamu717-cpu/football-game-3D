@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>3D Football Career Mode - Pro</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Arial Black', sans-serif; }
+        #ui { position: absolute; top: 10px; left: 10px; color: gold; font-size: 20px; text-shadow: 2px 2px 4px #000; z-index: 10; }
+        #shop-ui { position: absolute; top: 10px; right: 10px; z-index: 10; }
+        .btn-shop { background: #f1c40f; border: none; padding: 10px; cursor: pointer; font-weight: bold; margin-left: 5px; border-radius: 5px; }
+        #msg { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; display: none; background: rgba(0,0,0,0.9); padding: 40px; border-radius: 20px; border: 4px solid gold; z-index: 100; color: white; }
+        button.action-btn { padding: 15px 30px; font-size: 20px; cursor: pointer; background: #2ecc71; color: white; border: none; border-radius: 10px; margin-top: 20px; }
+    </style>
+</head>
+<body>
+    <div id="ui">
+        LEVEL: <span id="lvl">1</span> | GOALS: <span id="goals">0</span>/10 <br>
+        💰 COINS: <span id="coins">0</span>
+    </div>
+
+    <div id="shop-ui">
+        <button class="btn-shop" onclick="buyStadium(0, 0)">Green (Free)</button>
+        <button class="btn-shop" onclick="buyStadium(1, 100)">Night (100💰)</button>
+        <button class="btn-shop" onclick="buyStadium(2, 300)">Gold (300💰)</button>
+    </div>
+    
+    <div id="msg">
+        <h1 id="title">GOAL!</h1>
+        <p id="reward-info"></p>
+        <button class="action-btn" id="btn" onclick="nextAction()">CONTINUE</button>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script>
+        let scene, camera, renderer, ball, keeper, pitch, clock = new THREE.Clock();
+        let isShooting = false, level = 1, goals = 0, coins = 0;
+        let ownedStadiums = [true, false, false];
+
+        function init() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x1a1a1a);
+
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.body.appendChild(renderer.domElement);
+
+            const light = new THREE.SpotLight(0xffffff, 1.5);
+            light.position.set(0, 30, 20);
+            scene.add(light);
+            scene.add(new THREE.AmbientLight(0xffffff, 0.4));
+
+            // Pitch
+            const pitchGeo = new THREE.PlaneGeometry(40, 80);
+            const pitchMat = new THREE.MeshPhongMaterial({color: 0x1e5d22});
+            pitch = new THREE.Mesh(pitchGeo, pitchMat);
+            pitch.rotation.x = -Math.PI/2;
+            scene.add(pitch);
+
+            // Goal Post Setup (Keeper ke peeche)
+            const postMat = new THREE.MeshPhongMaterial({ color: 0xffffff });
+            const goalGroup = new THREE.Group();
+
+            const leftPost = new THREE.Mesh(new THREE.BoxGeometry(0.5, 8, 0.5), postMat);
+            leftPost.position.set(-7.5, 4, -35);
+            
+            const rightPost = new THREE.Mesh(new THREE.BoxGeometry(0.5, 8, 0.5), postMat);
+            rightPost.position.set(7.5, 4, -35);
+            
+            const bar = new THREE.Mesh(new THREE.BoxGeometry(15.5, 0.5, 0.5), postMat);
+            bar.position.set(0, 8, -35);
+
+            const netGeo = new THREE.BoxGeometry(15, 8, 2);
+            const netMat = new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true, transparent: true, opacity: 0.1 });
+            const net = new THREE.Mesh(netGeo, netMat);
+            net.position.set(0, 4, -36);
+
+            goalGroup.add(leftPost, rightPost, bar, net);
+            scene.add(goalGroup);
+
+            // Keeper
+            keeper = new THREE.Group();
+            const kBody = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.8, 0.8), new THREE.MeshPhongMaterial({color: 0x102c54}));
+            const kHead = new THREE.Mesh(new THREE.SphereGeometry(0.6, 16, 16), new THREE.MeshPhongMaterial({color: 0xffdbac}));
+            kHead.position.y = 2;
+            keeper.add(kBody, kHead);
+            keeper.position.set(0, 1.4, -34);
+            scene.add(keeper);
+
+            // Ball
+            const ballGeo = new THREE.SphereGeometry(0.7, 32, 32);
+            const ballMat = new THREE.MeshPhongMaterial({color: 0xffffff});
+            ball = new THREE.Mesh(ballGeo, ballMat);
+            ball.position.set(0, 0.7, 10);
+            scene.add(ball);
+
+            camera.position.set(0, 10, 25);
+            camera.lookAt(0, 0, -15);
+
+            window.addEventListener('mousedown', onShoot);
+            animate();
+        }
+
+        function onShoot(event) {
+            if (isShooting || document.getElementById('msg').style.display === 'block') return;
+            isShooting = true;
+            let targetX = (event.clientX / window.innerWidth) * 2 - 1;
+            
+            ball.userData = { 
+                vx: targetX * 0.5, 
+                vy: 0.15, // Ball lift
+                vz: -1.3,
+                gravity: 0.005
+            };
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            let time = clock.getElapsedTime();
+            
+            // Keeper AI: Move faster as level increases
+            keeper.position.x = Math.sin(time * (2 + level * 0.4)) * 6;
+
+            if (isShooting) {
+                ball.position.x += ball.userData.vx;
+                ball.position.z += ball.userData.vz;
+                ball.position.y += ball.userData.vy;
+                ball.userData.vy -= ball.userData.gravity; // Gravity effect
+
+                // Ground collision
+                if (ball.position.y < 0.7) {
+                    ball.position.y = 0.7;
+                    ball.userData.vy *= -0.2; 
+                }
+
+                // Keeper Save Check
+                if (ball.position.distanceTo(keeper.position) < 2.2) {
+                    gameOver("SAVED BY KEEPER!", "RETRY");
+                } 
+                // Goal Line Check
+                else if (ball.position.z < -35) {
+                    if (Math.abs(ball.position.x) < 7.5 && ball.position.y < 8) {
+                        scoreGoal();
+                    } else {
+                        gameOver("OUT OF TARGET!", "RETRY");
+                    }
+                }
+            }
+            renderer.render(scene, camera);
+        }
+
+        function scoreGoal() {
+            isShooting = false;
+            goals++;
+            coins += 10;
+            updateUI();
+            if (goals >= 10) {
+                coins += 50;
+                updateUI();
+                gameOver("LEVEL " + level + " COMPLETE!", "NEXT LEVEL");
+            } else {
+                resetBall();
+            }
+        }
+
+        function gameOver(title, btnText) {
+            isShooting = false;
+            document.getElementById('msg').style.display = 'block';
+            document.getElementById('title').innerText = title;
+            document.getElementById('btn').innerText = btnText;
+            document.getElementById('reward-info').innerText = (btnText === "NEXT LEVEL") ? "+50 Bonus Coins!" : "";
+        }
+
+        function nextAction() {
+            if (document.getElementById('btn').innerText === "NEXT LEVEL") {
+                level++;
+                goals = 0;
+            } else {
+                goals = 0;
+            }
+            updateUI();
+            document.getElementById('msg').style.display = 'none';
+            resetBall();
+        }
+
+        function buyStadium(index, price) {
+            if (ownedStadiums[index]) {
+                applyStadium(index);
+            } else if (coins >= price) {
+                coins -= price;
+                ownedStadiums[index] = true;
+                updateUI();
+                applyStadium(index);
+            } else {
+                alert("Not enough coins!");
+            }
+        }
+
+        function applyStadium(index) {
+            if (index === 0) { pitch.material.color.setHex(0x1e5d22); scene.background.setHex(0x1a1a1a); }
+            if (index === 1) { pitch.material.color.setHex(0x0a2f0a); scene.background.setHex(0x000033); }
+            if (index === 2) { pitch.material.color.setHex(0xd4af37); scene.background.setHex(0x2c1e00); }
+        }
+
+        function updateUI() {
+            document.getElementById('lvl').innerText = level;
+            document.getElementById('goals').innerText = goals;
+            document.getElementById('coins').innerText = coins;
+        }
+
+        function resetBall() {
+            ball.position.set(0, 0.7, 10);
+            isShooting = false;
+        }
+
+        init();
+    </script>
+</body>
+</html>
